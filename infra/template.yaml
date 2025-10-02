@@ -1,0 +1,89 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Tiny URL with WhatsApp sharing
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 10
+    MemorySize: 256
+    Tracing: Active
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref LinksTable
+        ALLOWED_ORIGINS: !Ref AllowedOrigins
+        DOMAIN_BASE: !Ref DomainBase
+Parameters:
+  AllowedOrigins:
+    Type: String
+    Description: Comma separated list of allowed origins for CORS
+  Stage:
+    Type: String
+    Default: prod
+  DomainBase:
+    Type: String
+    Default: ""
+Resources:
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref Stage
+      TracingEnabled: true
+      EndpointConfiguration: REGIONAL
+      MethodSettings:
+        - LoggingLevel: INFO
+          DataTraceEnabled: false
+          HttpMethod: "*"
+          ResourcePath: "/*"
+      Cors:
+        AllowMethods: "'OPTIONS,POST,GET'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: "'*'"
+  CreateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: dist/create.handler
+      CodeUri: lambda
+      Events:
+        CreateLink:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /v1/links
+            Method: POST
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LinksTable
+  RedirectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: dist/redirect.handler
+      CodeUri: lambda
+      Events:
+        Redirect:
+          Type: Api
+          Properties:
+            RestApiId: !Ref Api
+            Path: /r/{code}
+            Method: GET
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LinksTable
+  LinksTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+Outputs:
+  ApiBaseUrl:
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/${Stage}"
+    Export:
+      Name: ApiBaseUrl
